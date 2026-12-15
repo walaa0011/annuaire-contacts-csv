@@ -11,7 +11,7 @@ HTML_TEMPLATE = """
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <title>Annuaire de Contacts (CSV)</title>
+    <title>Annuaire de Contacts(changes hehe)  (CSV)</title>
     <style>
         body { font-family: Arial, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 20px; }
         h1 { color: #2c3e50; }
