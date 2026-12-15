@@ -1,0 +1,115 @@
+
+name: DevOps CI-CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+
+  # 1. BUILD
+  build:
+    name: Build and Publish Docker Image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Login to GitHub Container Registry
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io \
+            -u "${{ github.actor }}" --password-stdin
+
+      - name: Build Docker image
+        run: |
+          IMAGE_NAME="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          docker build -t "$IMAGE_NAME:latest" .
+
+      - name: Push Docker image
+        run: |
+          IMAGE_NAME="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          docker push "$IMAGE_NAME:latest"
+
+  # 2. TEST
+  test:
+    name: Run Pytest
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+
+      - name: Execute tests
+        run: |
+          pytest -v
+
+  # 3. DEPLOY
+  deploy:
+    name: Deploy Docker Container
+    runs-on: self-hosted
+    needs: test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Login to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io \
+            -u "${{ github.actor }}" --password-stdin
+
+      - name: Prepare persistent storage
+        run: |
+          mkdir -p "$HOME/annuaire-data"
+
+          if [ ! -f "$HOME/annuaire-data/contacts.csv" ]; then
+            cp contacts.csv "$HOME/annuaire-data/contacts.csv"
+          fi
+
+      - name: Pull Docker image
+        run: |
+          IMAGE_NAME="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          docker pull "$IMAGE_NAME:latest"
+
+      - name: Deploy container
+        run: |
+          IMAGE_NAME="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+
+          docker rm -f annuaire-container || true
+
+          docker run -d \
+            --name annuaire-container \
+            --restart unless-stopped \
+            -p 5000:5000 \
+            -v "$HOME/annuaire-data/contacts.csv:/app/contacts.csv" \
+            "$IMAGE_NAME:latest"
+
+      - name: Verify application
+        run: |
+          for i in {1..15}; do
+            if curl -fsS http://localhost:5000/ > /dev/null; then
+              echo "Application deployed successfully!"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Deployment failed!"
+          docker logs annuaire-container
+          exit 1
